@@ -555,7 +555,7 @@ const perOf = s => s.periode==="semaine"?"semaine":"jour";
 
 async function loadAll(){
   [S.saisies,S.historique,S.listes] = await Promise.all([api.list("saisies"),api.list("historique"),api.list("listes")]);
-  S.saisies.forEach(s=>{ const d=parseIso(s.date); s._y=d.getFullYear(); s._m=d.getMonth()+1; s.quantite=+s.quantite; });
+  S.saisies.forEach(s=>{ const d=parseIso(s.date); s._y=d.getFullYear(); s._m=perOf(s)==="semaine"?wkMonth(s.date):d.getMonth()+1; s.quantite=+s.quantite; });
   S.historique.forEach(h=>{ h.valeur=+h.valeur; });
   S.detail = new Set(S.saisies.map(s=>s._y*100+s._m));
 }
@@ -874,6 +874,7 @@ function readGrid(){
 const blockRows = b => { const [date,per]=b.split("#"); return S.saisies.filter(s=>s.date===date&&perOf(s)===per); };
 const hasData = b => blockRows(b).length>0;
 function monthDays(s){ const d=parseIso(s.slice(0,8)+"01"), m=d.getMonth(), out=[]; while(d.getMonth()===m){ out.push(iso(d)); d.setDate(d.getDate()+1); } return out; }
+function wkMonth(date){ const w=addDays(mondayOf(date),2); return w.slice(0,4)===date.slice(0,4)?+w.slice(5,7):+date.slice(5,7); }
 function wkDate(m){
   const ex=S.saisies.find(s=>perOf(s)==="semaine"&&s.date>=m&&s.date<=addDays(m,6));
   if(ex) return ex.date;
@@ -891,10 +892,11 @@ function computeBlocks(){
   if(per==="jour") return [dayB(d)];
   if(per==="semaine") return weekBlocks(d,S.mode==="edit");
   const days=monthDays(d);
-  const mondays=days.filter(x=>parseIso(x).getDay()===1);
+  const mm=+d.slice(5,7), inM=x=>{ const w=wkDate(mondayOf(x)); return w.slice(0,4)===d.slice(0,4)&&wkMonth(w)===mm; };
+  const mondays=[...new Set(days.map(mondayOf))].filter(inM);
   if(fm==="total") return mondays.map(wkB);
   const out=[];
-  days.forEach(x=>{ if(parseIso(x).getDay()===1&&hasData(wkB(x))) out.push(wkB(x)); if(!isWE(x)||hasData(dayB(x))) out.push(dayB(x)); });
+  days.forEach(x=>{ if((x===days[0]||parseIso(x).getDay()===1)&&inM(x)&&hasData(wkB(x))) out.push(wkB(x)); if(!isWE(x)||hasData(dayB(x))) out.push(dayB(x)); });
   return out;
 }
 function buildEditBase(blocks){
