@@ -221,6 +221,7 @@ table.sg tr.dayhead.wk td{border-top-width:3px}
 .rollseg{display:inline-flex;gap:6px;margin:0 0 8px}
 input.cell::-webkit-outer-spin-button,input.cell::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 input.cell{-moz-appearance:textfield;appearance:textfield}
+input.cell.pasteBad{background:#fde3e3;outline:2px solid #d9534f}
 table.sg tr.wsep td{background:var(--bg);padding:3px 10px;font-size:11.5px;font-weight:700;color:var(--text2);text-align:left;text-transform:uppercase;letter-spacing:.05em}
 </style>
 </head>
@@ -364,7 +365,7 @@ const CONFIG = {
   <section id="tab-saisie" class="hidden">
     <div class="pagehead">
       <div><h1>Saisie</h1><p id="saisieIntro"></p></div>
-      <div class="seg" id="modeSeg"><button data-m="new" class="active">Nouvelle saisie</button><button data-m="edit">Consulter et modifier</button></div>
+      <div class="seg" id="modeSeg"><button data-m="new" class="active">Saisie de la semaine</button><button data-m="edit">Consulter et modifier</button></div>
     </div>
     <div class="card">
       <div class="row" style="margin-bottom:14px">
@@ -531,7 +532,7 @@ const api = DEMO ? {
     return out; },
   async insert(t,rows){ for(let i=0;i<rows.length;i+=500){ const {error}=await sb.from(t).insert(rows.slice(i,i+500)); if(error) throw error; } },
   async update(t,id,patch){ const {error}=await sb.from(t).update(patch).eq("id",id); if(error) throw error; },
-  async removeIds(t,ids){ for(let i=0;i<ids.length;i+=200){ const {error}=await sb.from(t).delete().in("id",ids.slice(i,i+200)); if(error) throw error; } },
+  async removeIds(t,ids){ for(let i=0;i<ids.length;i+=200){ const part=ids.slice(i,i+200), {data,error}=await sb.from(t).delete().in("id",part).select("id"); if(error) throw error; if((data||[]).length<part.length) throw new Error("les anciennes valeurs n'ont pas pu être remplacées, rien n'a été ajouté. Rechargez la page."); } },
   async removeWhere(t,f,v){ const {error}=await sb.from(t).delete().eq(f,v); if(error) throw error; },
   async replaceAll(t,rows){ let r=await sb.from(t).delete().gte("id",0); if(r.error) throw r.error; await this.insert(t,rows); }
 };
@@ -828,7 +829,7 @@ function headHtml(b){
   const [date,per]=b.split("#"), n=gridCols().length+3, m=mondayOf(date);
   const title=per==="semaine"?`<b>Total de la semaine ${isoWeek(parseIso(date))}</b><span class="mini">du ${ddmm(m)} au ${ddmm(addDays(m,4))}, si le détail par jour n'est pas connu</span>`:`<b>${dayName(date)} ${ddmm(date)}</b>`;
   const rs=blockRows(b), done=rs.reduce((a,s)=>a+s.quantite,0), who=[...new Set(rs.map(s=>s.technicien).filter(Boolean))];
-  const info=S.mode==="new"?(done?`<span class="mini">déjà enregistré : ${fmt(done)}${who.length?" · par "+who.map(esc).join(", "):""}</span>`:""):(who.length?`<span class="mini">saisi par ${who.map(esc).join(", ")}</span>`:"");
+  const info=who.length?`<span class="mini">saisi par ${who.map(esc).join(", ")}</span>`:"";
   const today=per==="jour"&&date===iso(NOW);
   return `<tr class="dayhead ${per==="semaine"?"wk":""} ${today?"today":""}" data-b="${b}"><td colspan="${n}"><div class="dh">${title}${today?'<span class="tag">Aujourd\'hui</span>':""}<button class="btn ghost sm" data-add="${b}">+ Ajouter un demandeur</button><span class="daytot"></span>${info}</div></td></tr>`;
 }
@@ -907,29 +908,29 @@ function buildEditBase(blocks){
   return {blocks,vals,ids,order,outside};
 }
 function loadEdit(){
-  const blocks=computeBlocks(), base=buildEditBase(blocks); S.editBase=base;
+  const P=S.mode==="new"?"semaine":ePer.value, blocks=computeBlocks(), base=buildEditBase(blocks); S.editBase=base;
   const rows=base.order.map(o=>{ const cells={}, p=`${o.b}|${o.dem}|`; Object.entries(base.vals).forEach(([k,v])=>{ if(k.startsWith(p)) cells[k.slice(p.length)]=v; }); return {b:o.b,dem:o.dem,cells}; });
-  renderBlocks(blocks,rows,ePer.value!=="jour");
+  renderBlocks(blocks,rows,P!=="jour");
   const n=blocks.reduce((a,b)=>a+blockRows(b).reduce((x,s)=>x+s.quantite,0),0);
-  const what={jour:"ce jour",semaine:"cette semaine",mois:"ce mois"}[ePer.value];
+  const what={jour:"ce jour",semaine:"cette semaine",mois:"ce mois"}[P];
   const notes=[];
   if(base.outside) notes.push(`${base.outside} ligne(s) hors grille, visibles dans Données`);
-  if(ePer.value!=="jour"&&eFmt.value==="total"){ const dd=S.saisies.filter(s=>perOf(s)==="jour"&&blocks.some(b=>{ const m=b.split("#")[0]; return s.date>=m&&s.date<=addDays(m,6); })).reduce((a,s)=>a+s.quantite,0);
+  if(P==="mois"&&eFmt.value==="total"){ const dd=S.saisies.filter(s=>perOf(s)==="jour"&&blocks.some(b=>{ const m=b.split("#")[0]; return s.date>=m&&s.date<=addDays(m,6); })).reduce((a,s)=>a+s.quantite,0);
     if(dd) notes.push(`${fmt(dd)} autres saisies jour par jour, visibles en mode « Jour par jour »`); }
   editInfo.textContent=(n?`${fmt(n)} réalisation${n>1?"s":""} affichée${n>1?"s":""} pour ${what}`:`Aucune donnée pour ${what}`)+(notes.length?" · "+notes.join(" · "):"")+".";
   S.dirty=false;
 }
-const INTRO={new:"Remplissez le jour concerné, ou seulement la ligne « Total de la semaine » si le détail par jour n'est pas connu. Chaque enregistrement s'ajoute aux données déjà saisies.",
+const INTRO={new:"Les cases affichent ce qui est déjà enregistré. Indiquez le total du jour : la valeur tapée remplace l'ancienne, elle ne s'y ajoute pas. N'utilisez la ligne « Total de la semaine » que si le détail par jour n'est pas connu. Pour reprendre un tableau Excel, copiez les cases dans Excel, cliquez sur la première case ici puis collez (Ctrl+V).",
   edit:"Affichez un jour, une semaine ou un mois. Les données déjà enregistrées sont affichées et modifiables."};
-function renderNew(){ editInfo.textContent=""; S.editBase=null; renderBlocks(computeBlocks(),[],true); S.dirty=false; }
+function renderNew(){ loadEdit(); }
 function setMode(m){
   if(S.dirty&&!confirm("Des modifications ne sont pas enregistrées. Continuer ?")) return;
   S.mode=m; document.querySelectorAll("#modeSeg button").forEach(b=>b.classList.toggle("active",b.dataset.m===m));
   saisieIntro.textContent=INTRO[m];
   lPer.classList.toggle("hidden",m==="new"); lFmt.classList.toggle("hidden",m==="new"||ePer.value!=="mois");
   $("addLine").classList.toggle("hidden",m==="new"||ePer.value!=="jour");
-  $("saveLines").textContent=m==="new"?"Enregistrer":"Enregistrer les modifications";
-  resetEdit.classList.toggle("hidden",m==="new"); saveMsg.textContent=""; showWeek();
+  $("saveLines").textContent="Enregistrer";
+  resetEdit.classList.toggle("hidden",false); saveMsg.textContent=""; showWeek();
   if(m==="new") renderNew(); else loadEdit();
 }
 function changeDate(nd){
@@ -956,15 +957,15 @@ async function saveLines(){
   const mkRow=(b,dk,k,v)=>{ const [date,per]=b.split("#"), {demandeur,type}=demFromKey(dk), [act,cat]=k.split("|");
     return {date,periode:per==="semaine"?"semaine":null,technicien:sTech.value||null,type_demandeur:type,demandeur,activite:act||null,categorie:cat||null,quantite:v}; };
   try{
-    if(S.mode==="new"){
-      const rows=[]; g.forEach(r=>Object.entries(r.cells).forEach(([k,v])=>{ if(v>0) rows.push(mkRow(r.b,r.dem,k,v)); }));
-      if(!rows.length) return err("Remplissez au moins une case.");
-      await api.insert("saisies",rows); S.dirty=false; await refresh();
-      const tot=rows.reduce((a,r)=>a+r.quantite,0);
-      saveMsg.className="msg ok"; saveMsg.textContent=`${fmt(tot)} réalisation${tot>1?"s":""} enregistrée${tot>1?"s":""} en semaine ${isoWeek(parseIso(sDate.value))}.`;
-    } else {
+    {
       const base=S.editBase, now={};
       g.forEach(r=>{ if(!r.dem) return; Object.entries(r.cells).forEach(([k,v])=>{ const key=`${r.b}|${r.dem}|${k}`; now[key]=(now[key]||0)+v; }); });
+      const shown=new Set(Object.values(base.ids).flat()), dayW={}, wkW={};
+      S.saisies.forEach(x=>{ if(shown.has(x.id)) return; const m=mondayOf(x.date); if(perOf(x)==="semaine") wkW[m]=(wkW[m]||0)+x.quantite; else dayW[m]=(dayW[m]||0)+x.quantite; });
+      Object.entries(now).forEach(([key,v])=>{ const [date,per]=key.split("|")[0].split("#"), m=mondayOf(date); if(per==="semaine") wkW[m]=(wkW[m]||0)+v; else dayW[m]=(dayW[m]||0)+v; });
+      const touched=new Set(base.blocks.map(b=>mondayOf(b.split("#")[0])));
+      const clash=[...touched].find(m=>dayW[m]>0&&wkW[m]>0);
+      if(clash) return err(`Semaine ${isoWeek(parseIso(clash))} : remplissez soit les jours, soit la ligne « Total de la semaine », pas les deux. Sinon la semaine serait comptée deux fois.`);
       const keys=new Set([...Object.keys(base.vals),...Object.keys(now)]), del=[], ins=[];
       keys.forEach(key=>{ const a=base.vals[key]||0, b=now[key]||0; if(a===b) return;
         del.push(...(base.ids[key]||[])); if(b>0){ const [bb,dk,act,cat]=key.split("|"); ins.push(mkRow(bb,dk,`${act}|${cat}`,b)); } });
@@ -972,7 +973,7 @@ async function saveLines(){
       if(del.length) await api.removeIds("saisies",del);
       if(ins.length) await api.insert("saisies",ins);
       S.dirty=false; await refresh(); loadEdit();
-      saveMsg.className="msg ok"; saveMsg.textContent="Modifications enregistrées.";
+      saveMsg.className="msg ok"; saveMsg.textContent="Enregistré. "+editInfo.textContent;
     }
   } catch(e){ err("Erreur d'enregistrement : "+e.message); }
 }
@@ -1325,6 +1326,26 @@ lines.addEventListener("keydown",e=>{
   else if(k==="ArrowUp") t=r>0?trs[r-1].querySelectorAll(".cell")[c]:null;
   else t=r<trs.length-1?trs[r+1].querySelectorAll(".cell")[c]:null;
   e.preventDefault(); if(t){ t.focus(); t.select(); }
+});
+lines.addEventListener("paste",e=>{
+  const i=e.target; if(!i.classList||!i.classList.contains("cell")) return;
+  const txt=(e.clipboardData||window.clipboardData).getData("text"); if(!/[\t\n]/.test(txt.trim())&&!/^\s*[\d\s\u00a0]+\s*$/.test(txt)) return;
+  e.preventDefault();
+  const rowsIn=txt.replace(/\r/g,"").replace(/\n+$/,"").split("\n").map(r=>r.split("\t"));
+  const trs=[...lines.querySelectorAll("tr.line")], r0=trs.indexOf(i.closest("tr")), c0=[...i.closest("tr").querySelectorAll(".cell")].indexOf(i);
+  let n=0, bad=0, lost=0;
+  rowsIn.forEach((vals,ri)=>{ const tr=trs[r0+ri]; if(!tr){ lost+=vals.filter(v=>v.trim()!=="").length; return; }
+    const cells=[...tr.querySelectorAll(".cell")];
+    vals.forEach((v,ci)=>{ const cell=cells[c0+ci], t=v.replace(/[\s\u00a0]/g,"");
+      if(!cell){ if(t!=="") lost++; return; }
+      if(t===""||t==="-"){ cell.value=""; }
+      else if(/^\d+([.,]0+)?$/.test(t)){ cell.value=String(parseInt(t,10)); n++; }
+      else { bad++; cell.value=""; cell.classList.add("pasteBad"); setTimeout(()=>cell.classList.remove("pasteBad"),4000); }
+      cell.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+  });
+  const notes=[]; if(bad) notes.push(`${bad} case${bad>1?"s":""} non numérique${bad>1?"s":""} laissée${bad>1?"s":""} vide${bad>1?"s":""} (en rouge)`); if(lost) notes.push(`${lost} valeur${lost>1?"s":""} hors de la grille ignorée${lost>1?"s":""}`);
+  saveMsg.className=notes.length?"msg err":"msg ok"; saveMsg.textContent=`${n} valeur${n>1?"s":""} collée${n>1?"s":""}. Vérifiez puis enregistrez.`+(notes.length?" "+notes.join(" · ")+".":"");
 });
 lines.addEventListener("wheel",e=>{ if(e.target.classList&&e.target.classList.contains("cell")&&document.activeElement===e.target) e.target.blur(); },{passive:true});
 $("saveLines").onclick=saveLines;
