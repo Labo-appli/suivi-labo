@@ -9,7 +9,9 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: Lecture de la base
+      - name: Activité de la base
         run: |
-          curl -fsS "https://vnuyfzqotzkbtzywfwah.supabase.co/rest/v1/presence?select=id" \
-            -H "apikey: sb_publishable_71ilqr-c8UoMzT4cUtzJPg_4WyJ7j2e"
+          curl -fsS -X POST "https://vnuyfzqotzkbtzywfwah.supabase.co/rest/v1/rpc/ping" \
+            -H "apikey: sb_publishable_71ilqr-c8UoMzT4cUtzJPg_4WyJ7j2e" \
+            -H "Content-Type: application/json" \
+            -d "{}"
